@@ -80,3 +80,31 @@ def load_frames_as_numpy(path: Path):
     for i, path in enumerate(tqdm(paths[1:], initial=1, total=len(paths)), start=1):
         frames[i] = imageio.imread(path)
     return frames
+
+def bbox(img):
+    rows = np.any(img, axis=1)
+    cols = np.any(img, axis=0)
+    ymin, ymax = np.where(rows)[0][[0, -1]]
+    xmin, xmax = np.where(cols)[0][[0, -1]]
+    return (ymin, ymax + 1, xmin, xmax + 1)
+
+
+def masks_to_instances(img_dict):
+    vals = list(img_dict.values())
+    if len(vals) == 0:
+        return None
+
+    base = vals[0].astype(int)
+    for i,v in enumerate(vals[1:]):
+        base += v*(i+2)
+        
+    return base
+
+def imwrite_dict_as_instances(path,img_dict):
+    instance_img = masks_to_instances(img_dict)
+    if instance_img is None:
+        raise RuntimeError('empty dictionary cannot be merged to an image')
+    img8bit = np.uint8(instance_img)
+    imgrgb = np.dstack([img8bit]*3)
+    imageio.imwrite(path,imgrgb)
+

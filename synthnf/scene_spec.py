@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -79,21 +79,30 @@ class FuelRodSpec:
     height: float
 
 
+@dataclass
+class RodsBundle:
+    rods_specs: np.ndarray[FuelRodSpec] = field(default_factory=lambda: np.array([]))
+    face_rod_indices: np.ndarray = field(default_factory=lambda: np.array([]))
+    @property
+    def rod_count(self)->int:
+        return len(self.rods_specs)
+
+
 @dataclass(frozen=True)
 class RodsHexagonSpec:
     row_number: int = 11
-    offset: int = 12.75
-    rod_height: int = 3800
-    rod_radius: int = 4.55
+    offset: float = 12.75
+    rod_height: float = 3800
+    rod_radius: float = 4.55
     center_z: int = 0
 
-    def collect_rods(self) -> tuple[FuelRodSpec]:
-        if self.edge_count == 0:
-            return ()
+    def collect_rods(self) -> RodsBundle:
+        if self.row_number == 0:
+            return RodsBundle()
 
         rod_centers = array_hexagon_grid(self.row_number, self.offset)
         xyzs = [(x, y, self.center_z) for x, y in rod_centers]
-        return tuple(
+        rods_specs = tuple(
             [
                 FuelRodSpec(
                     xyz=np.array(xyz), radius=self.rod_radius, height=self.rod_height
@@ -101,20 +110,30 @@ class RodsHexagonSpec:
                 for xyz in xyzs
             ]
         )
+        raise NotImplementedError(
+            "I need to specify the indices of the faces just like the square "
+        )
+        face_rod_indices = [
+            # TODO specify rod indices for each face
+        ]
+        return RodsBundle(rods_specs, face_rod_indices)
 
 
 @dataclass
 class RodsSquareSpec:
     column_number: int = 17
     row_number: int = 17
-    offset: int = 12.54
+    offset: float = 12.54
     rod_height: int = 3800
-    rod_radius: int = 4.75
+    rod_radius: float = 4.75
     center_z: int = 0
 
-    def collect_rods(self) -> tuple[FuelRodSpec]:
+    def collect_rods(self) -> RodsBundle:
         if self.column_number == 0 or self.row_number == 0:
-            return ()
+            return RodsBundle()
+
+        # as long as the array_rec_grid method doesn't change implementation
+        # i know exactly which rods belong to which face
         rod_centers = array_rectangle_grid(
             column_number=self.column_number,
             row_number=self.row_number,
@@ -122,12 +141,26 @@ class RodsSquareSpec:
             offset_columns=self.offset,
         )
         xyzs = [(x, y, self.center_z) for x, y in rod_centers]
-        return tuple(
+
+        rods_specs = np.array(
             [
                 FuelRodSpec(xyz=xyz, radius=self.rod_radius, height=self.rod_height)
                 for xyz in xyzs
-            ]
+            ],
+            dtype = object
         )
+
+        face_rod_indices = [
+            np.arange(self.column_number),
+            np.arange(self.column_number) * self.column_number + self.column_number - 1,
+            np.arange(
+                self.column_number**2, self.column_number**2 - self.column_number, -1
+            )
+            - 1,
+            np.arange(self.column_number) * self.column_number,
+        ]
+
+        return RodsBundle(rods_specs=rods_specs, face_rod_indices=face_rod_indices)
 
 
 @dataclass(frozen=True)
@@ -135,16 +168,18 @@ class SpacerGridSpec:
     # tooth_type - plain and complex
     z_location: float
     enabled: bool = True
+    rotation: float = 0
     tooth_ply_filename: str = "g4face.ply"
 
 
 @dataclass
 class NfaSpec:
     rods_shape_spec: RodsHexagonSpec | RodsSquareSpec
-    rods_specs: tuple[FuelRodSpec, ...] = ()
-    grids_specs: tuple[SpacerGridSpec, ...] = ()
+    rods_bundle: RodsBundle
+    grids_specs: list[SpacerGridSpec] = field(default_factory=lambda: list())
     rods_material_spec: MaterialSpec | None = None
     grids_material_spec: MaterialSpec | None = None
+    nozzle_enabled: bool = False
 
     @staticmethod
     def from_shape(
@@ -152,23 +187,26 @@ class NfaSpec:
         rods_material_spec,
         grids: list[SpacerGridSpec] | None = None,
         grids_material_spec: MaterialSpec | None = None,
+        nozzle_enabled=True,
     ):
         if grids is None:
             grids = []
-        rods_specs = rods_shape_spec.collect_rods()
+        rods_bundle = rods_shape_spec.collect_rods()
         return NfaSpec(
             rods_shape_spec,
-            rods_specs=rods_specs,
+            rods_bundle = rods_bundle,
             rods_material_spec=rods_material_spec,
             grids_material_spec=grids_material_spec,
             grids_specs=grids,
+            nozzle_enabled=nozzle_enabled,
         )
 
-    def single_rod(rod_radius, rod_height, rods_material_spec):
+    @staticmethod
+    def single_rod(rod_radius: int, rod_height: int, rods_material_spec: int):
         dummy_shape = RodsSquareSpec(1, 1, 0, rod_height, rod_radius)
         return NfaSpec(
             dummy_shape,
-            rods_specs=dummy_shape.collect_rods(),
+            rods_bundle=dummy_shape.collect_rods(),
             rods_material_spec=rods_material_spec,
         )
 
@@ -198,6 +236,7 @@ class PanelEmitterSpec:
 class GenericCameraRingSpec:
     sensor_specs: list[PerspectiveSensorSpec]
     emitter_specs: list[PanelEmitterSpec]
+    face_num:int
 
     @staticmethod
     def single_cam_two_panel_light(
@@ -206,6 +245,7 @@ class GenericCameraRingSpec:
         ring_z: float = 0,
         field_of_view: float = 25.88,
         light_intensity=1000,
+        face_num = 0
     ):
         x = 0
         y = -ring_radius
@@ -218,16 +258,17 @@ class GenericCameraRingSpec:
             lookat_origin_xyz=(x + light_offset / 2, y, z), intensity=light_intensity
         )
         main_cam = PerspectiveSensorSpec(
-            lookat_origin_xyz=(x, y, z), field_of_view=field_of_view
+            lookat_target_xyz=(x, y, z),
+            lookat_origin_xyz=(x, y, z),
+            field_of_view=field_of_view,
         )
         return GenericCameraRingSpec(
-            sensor_specs=[main_cam], emitter_specs=[emitter_left, emitter_right]
+            sensor_specs=[main_cam], emitter_specs=[emitter_left, emitter_right],
+            face_num = face_num
         )
 
 
 class AhlbergCameraRingSpec:
-    sensor_specs: list[PerspectiveSensorSpec]
-    emitter_specs: list[PanelEmitterSpec]
 
     @staticmethod
     def single_cam_four_x_lights(
@@ -238,6 +279,7 @@ class AhlbergCameraRingSpec:
         light_height_offset=50,
         resolution_x=1600,
         resolution_y=900,
+        face_num = 0,
     ):
         hf = square_width / 2
 
@@ -262,11 +304,12 @@ class AhlbergCameraRingSpec:
 
         main_cam = PerspectiveSensorSpec(
             lookat_origin_xyz=(0, -hf, ring_z),
+            lookat_target_xyz=(0, 0, ring_z),
             field_of_view=field_of_view,
             resolution_x=resolution_x,
             resolution_y=resolution_y,
         )
-        return GenericCameraRingSpec(sensor_specs=[main_cam], emitter_specs=emmiters)
+        return GenericCameraRingSpec(sensor_specs=[main_cam], emitter_specs=emmiters,face_num=face_num)
 
 
 @dataclass
@@ -291,7 +334,11 @@ class InspectionScene:
 
 
 def array_rectangle_grid(
-    column_number, row_number, offset_rows=1, offset_columns=1, center=True
+    column_number: int,
+    row_number: int,
+    offset_rows: float = 1,
+    offset_columns: float = 1,
+    center=True,
 ):
     x = np.repeat(np.arange(column_number)[None], row_number, axis=0)
     y = np.repeat(np.arange(row_number)[None], column_number, axis=0)
@@ -304,7 +351,11 @@ def array_rectangle_grid(
     return mesh_2d * [offset_rows, offset_columns]
 
 
-def array_hexagon_grid(edge_count, offset=1, center=True):
+def array_hexagon_grid(
+    edge_count: int,
+    offset: float = 1,
+    center=True,
+):
     pythagorean_factor = np.sqrt(3) / 2
     rod_centers = np.zeros((0, 2))
 

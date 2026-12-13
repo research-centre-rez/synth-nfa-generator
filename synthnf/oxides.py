@@ -178,7 +178,7 @@ class OxideSpotTextureGenerator:
         rod_height,
         krng,
         *keys,
-        noise_texture_zoom=1,
+        noise_texture_zoom:float=1,
         min_oxide_size_px=10,
         max_oxide_size_px=25,
         oxide_spots_coverage_threshold=0.5,

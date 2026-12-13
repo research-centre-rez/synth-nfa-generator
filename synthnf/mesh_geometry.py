@@ -12,7 +12,6 @@ def spacer_grid(
     rods_per_face,
     rod_width_mm,
     gap_width_mm,
-    material,
     is_hexagon: bool,
 ):
     tooth_ply = ply.read_ply(tooth_path)
@@ -35,7 +34,7 @@ def spacer_grid(
 
     grid_mesh_path = ply.save_mesh_to_temp(grid_mesh)
 
-    return {"type": "ply", "filename": grid_mesh_path, "material": material}
+    return {"type": "ply", "filename": grid_mesh_path}
 
 
 def create_grid_mesh_from_tooth(

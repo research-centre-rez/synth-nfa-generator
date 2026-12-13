@@ -11,7 +11,7 @@ description = "Generator of synthetic data"
 
 readme = "README.md"
 
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 
 license = {file = "LICENSE.txt"}
 
@@ -44,7 +44,7 @@ classifiers = [
 ]
 
 dependencies = [
-  "mitsuba==3.8.0",
+  "mitsuba==3.9.0",
   "numpy",
   "matplotlib",
   "imageio",
@@ -56,6 +56,8 @@ dependencies = [
   "pyfastnoiselite",
   "marimo>=0.25.1",
   "pyright>=1.1.414",
+  "track-grid",
+  "rich>=15.0.0",
 ]
 
 # List additional groups of dependencies here (e.g. development
@@ -107,3 +109,6 @@ ignore = [
 "DTZ005",
 "RUF009"
 ]
+
+[tool.uv.sources]
+track-grid = { path = "../track_on_face_video", editable = true }
